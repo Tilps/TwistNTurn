@@ -215,6 +215,87 @@ namespace TwistNTurn
         public override int GetHashCode() => System.HashCode.Combine(mesh, cellIndex, reverse);
     }
 
+    public sealed class PuzzleSetCellColorAction : IAction
+    {
+        private readonly Mesh mesh;
+        private readonly int cellIndex;
+        private readonly int targetColor;
+        private List<IAction>? actionsPerformed;
+        private bool successful;
+
+        public PuzzleSetCellColorAction(Mesh mesh, int cellIndex, int targetColor)
+        {
+            this.mesh = mesh;
+            this.cellIndex = cellIndex;
+            this.targetColor = targetColor is -1 or 0 or 1 ? targetColor : 0;
+        }
+
+        public bool Successful => successful;
+        public string Name => $"Set Cell {cellIndex} Color {targetColor}";
+
+        public bool Perform()
+        {
+            successful = false;
+            Cell cell = mesh.Cells[cellIndex];
+            if (cell.Color == targetColor)
+                return false;
+
+            actionsPerformed = new List<IAction>();
+
+            if (cell.Color != 0)
+            {
+                IAction unsetAction = new CellColorClearAction(mesh, cellIndex);
+                bool res = unsetAction.Perform();
+                if (!res || !unsetAction.Successful)
+                {
+                    if (res)
+                        actionsPerformed.Add(unsetAction);
+                    Unperform();
+                    return false;
+                }
+                actionsPerformed.Add(unsetAction);
+            }
+
+            if (targetColor != 0)
+            {
+                IAction setAction = new CellColorJoinAction(mesh, cellIndex, -1, targetColor == 1);
+                bool res = setAction.Perform();
+                if (!res || !setAction.Successful)
+                {
+                    if (res)
+                        actionsPerformed.Add(setAction);
+                    Unperform();
+                    return false;
+                }
+                actionsPerformed.Add(setAction);
+            }
+
+            successful = true;
+            return true;
+        }
+
+        public void Unperform()
+        {
+            if (actionsPerformed is { Count: > 0 })
+            {
+                mesh.Unperform(actionsPerformed);
+                actionsPerformed.Clear();
+            }
+        }
+
+        public bool Equals(IAction? other)
+        {
+            return other is PuzzleSetCellColorAction o
+                && o.mesh == mesh
+                && o.cellIndex == cellIndex
+                && o.targetColor == targetColor;
+        }
+
+        public override bool Equals(object? obj) => obj is IAction action && Equals(action);
+
+        public override int GetHashCode() => System.HashCode.Combine(mesh, cellIndex, targetColor);
+    }
+
     public class PuzzleSetEdgeStateAction : IAction
     {
         public PuzzleSetEdgeStateAction(Mesh mesh, int edgeIndex, EdgeState targetState, bool disallowFalseMove = false, int autoMove = 0)
@@ -341,6 +422,70 @@ namespace TwistNTurn
             hc.Add(mesh);
             for (int i = 0; i < newStates.Length; i++)
                 hc.Add(newStates[i]);
+            return hc.ToHashCode();
+        }
+    }
+
+    public sealed class PuzzleCheckpointAction : IAction
+    {
+        private readonly UndoTree undoTree;
+        private readonly HashSet<int> markedEdges;
+        private readonly int[] newMarkedEdges;
+        private readonly bool markNode;
+        private int[]? prevMarkedEdges;
+        private object? prevUndoMark;
+
+        public PuzzleCheckpointAction(UndoTree undoTree, HashSet<int> markedEdges, int[] newMarkedEdges, bool markNode)
+        {
+            this.undoTree = undoTree;
+            this.markedEdges = markedEdges;
+            this.newMarkedEdges = newMarkedEdges;
+            this.markNode = markNode;
+        }
+
+        public string Name => markNode ? "Fix" : "Unfix";
+        public bool Successful { get; private set; }
+
+        public bool Perform()
+        {
+            prevMarkedEdges = [.. markedEdges];
+            markedEdges.Clear();
+            foreach (int idx in newMarkedEdges)
+                markedEdges.Add(idx);
+
+            prevUndoMark = markNode ? undoTree.MarkNext() : undoTree.ClearMark();
+            Successful = true;
+            return true;
+        }
+
+        public void Unperform()
+        {
+            markedEdges.Clear();
+            if (prevMarkedEdges != null)
+            {
+                foreach (int idx in prevMarkedEdges)
+                    markedEdges.Add(idx);
+            }
+            undoTree.SetMarkedDirect(prevUndoMark);
+        }
+
+        public bool Equals(IAction? other)
+        {
+            return other is PuzzleCheckpointAction o
+                && ReferenceEquals(undoTree, o.undoTree)
+                && markNode == o.markNode
+                && newMarkedEdges.AsSpan().SequenceEqual(o.newMarkedEdges);
+        }
+
+        public override bool Equals(object? obj) => obj is IAction action && Equals(action);
+
+        public override int GetHashCode()
+        {
+            var hc = new System.HashCode();
+            hc.Add(markNode);
+            hc.Add(newMarkedEdges.Length);
+            for (int i = 0; i < Math.Min(newMarkedEdges.Length, 16); i++)
+                hc.Add(newMarkedEdges[i]);
             return hc.ToHashCode();
         }
     }

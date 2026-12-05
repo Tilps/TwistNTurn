@@ -1,5 +1,5 @@
 // TwistNTurn Service Worker
-const CACHE_NAME = 'twistnturn-v8';
+const CACHE_NAME = 'twistnturn-v9';
 
 // Install event: remain waiting until user accepts update via SKIP_WAITING
 self.addEventListener('install', event => {
@@ -35,7 +35,7 @@ self.addEventListener('fetch', event => {
 
     if (isNetworkFirst) {
         event.respondWith(
-            fetch(event.request)
+            fetch(event.request.url, { cache: 'no-cache', credentials: 'same-origin' })
                 .then(networkResponse => {
                     if (networkResponse && networkResponse.status === 200) {
                         const copy = networkResponse.clone();

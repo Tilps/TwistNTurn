@@ -34,7 +34,7 @@
                 <button class="btn btn-secondary action-btn" @onclick="Game.Unfix" disabled="@(Game.CurrentMesh == null || Game.IsGenerating || Game.IsBusy)" title="Clear Checkpoint (Ctrl+U)">
                     Unfix
                 </button>
-                <button class="btn btn-secondary action-btn" @onclick="Game.RevertToFix" disabled="@(Game.CurrentMesh == null || !Game.UndoTree.CanRevert || Game.IsGenerating || Game.IsBusy)" title="Revert to Checkpoint (Ctrl+R)">
+                <button class="btn btn-secondary action-btn" @onclick="Game.RevertToFix" disabled="@(Game.CurrentMesh == null || !Game.UndoTree.CanRevertToMarkOrRoot || Game.IsGenerating || Game.IsBusy)" title="Revert to Checkpoint, or to Start if Unfixed (Ctrl+R)">
                     Revert
                 </button>
             </div>
@@ -75,7 +75,6 @@
         <div class="header-collapsible @(isMenuOpen ? "open" : "")">
             <div class="brand">
                 <h1 class="brand-title">Twist 'n' Turn</h1>
-                <button class="mobile-close-btn" @onclick="() => isMenuOpen = false" title="Close Options" aria-label="Close options">✕</button>
             </div>
 
             <div class="controls-group">
@@ -172,6 +171,45 @@
             </div>
         </div>
     </header>
+
+    <!-- Conditional Visual Step-by-Step Solver Playback Bar (in-flow so it never overlaps tall boards) -->
+    @if (Game.IsVisualSolving && Game.CurrentVisualSolveStep is { } vsStep)
+    {
+        string badgeClass = vsStep.IsBacktrack ? "visual-solver-status backtrack" : (vsStep.IsBranching ? "visual-solver-status branch" : "visual-solver-status");
+        <div class="visual-solver-bar" role="region" aria-label="Visual Solver Playback">
+            <div class="visual-solver-header">
+                <span class="visual-solver-step">Step @(Game.VisualSolveStepIndex + 1) / @Game.VisualSolveTotalSteps</span>
+                <span class="@badgeClass">@vsStep.Status</span>
+            </div>
+            <div class="visual-solver-controls">
+                <button class="btn btn-secondary visual-solver-btn" @onclick="VisualSolveStart" disabled="@(Game.VisualSolveStepIndex <= 0)" title="Jump to start" aria-label="Jump to start">⏮</button>
+                <button class="btn btn-secondary visual-solver-btn" @onclick="VisualSolvePrev" disabled="@(Game.VisualSolveStepIndex <= 0)" title="Previous step" aria-label="Previous step">◀</button>
+                <button class="btn btn-primary visual-solver-btn" @onclick="ToggleVisualSolvePlay" title="@(isVisualSolvePlaying ? "Pause" : "Play")">
+                    @(isVisualSolvePlaying ? "⏸ Pause" : "▶ Play")
+                </button>
+                <button class="btn btn-secondary visual-solver-btn" @onclick="VisualSolveNext" disabled="@(Game.VisualSolveStepIndex >= Game.VisualSolveTotalSteps - 1)" title="Next step" aria-label="Next step">▶</button>
+
+                <input type="range"
+                       class="visual-solver-slider"
+                       min="0"
+                       max="@(Math.Max(0, Game.VisualSolveTotalSteps - 1))"
+                       value="@Game.VisualSolveStepIndex"
+                       @oninput="OnVisualSolveStepInput"
+                       aria-label="Solver playback step" />
+
+                <select class="select-input visual-solver-speed" @bind="visualSolveSpeedMs" aria-label="Playback speed" title="Playback Speed">
+                    <option value="450">0.5x</option>
+                    <option value="220">1x</option>
+                    <option value="110">2x</option>
+                    <option value="45">5x</option>
+                    <option value="15">Max</option>
+                </select>
+
+                <button class="btn btn-success visual-solver-btn" @onclick="ApplyVisualSolve" title="Apply complete solution to the board">✓ Apply</button>
+                <button class="btn btn-secondary visual-solver-btn" @onclick="DismissVisualSolve" title="Exit visual solver and return to your board" aria-label="Close visual solver">✕</button>
+            </div>
+        </div>
+    }
 
     <!-- Main Game Board -->
     <main class="board-container">
@@ -433,44 +471,6 @@
                 </g>
             </svg>
 
-            @if (Game.IsVisualSolving && Game.CurrentVisualSolveStep is { } vsStep)
-            {
-                string badgeClass = vsStep.IsBacktrack ? "visual-solver-status backtrack" : (vsStep.IsBranching ? "visual-solver-status branch" : "visual-solver-status");
-                <div class="visual-solver-bar" role="region" aria-label="Visual Solver Playback">
-                    <div class="visual-solver-header">
-                        <span class="visual-solver-step">Step @(Game.VisualSolveStepIndex + 1) / @Game.VisualSolveTotalSteps</span>
-                        <span class="@badgeClass">@vsStep.Status</span>
-                    </div>
-                    <div class="visual-solver-controls">
-                        <button class="btn btn-secondary visual-solver-btn" @onclick="VisualSolveStart" disabled="@(Game.VisualSolveStepIndex <= 0)" title="Jump to start" aria-label="Jump to start">⏮</button>
-                        <button class="btn btn-secondary visual-solver-btn" @onclick="VisualSolvePrev" disabled="@(Game.VisualSolveStepIndex <= 0)" title="Previous step" aria-label="Previous step">◀</button>
-                        <button class="btn btn-primary visual-solver-btn" @onclick="ToggleVisualSolvePlay" title="@(isVisualSolvePlaying ? "Pause" : "Play")">
-                            @(isVisualSolvePlaying ? "⏸ Pause" : "▶ Play")
-                        </button>
-                        <button class="btn btn-secondary visual-solver-btn" @onclick="VisualSolveNext" disabled="@(Game.VisualSolveStepIndex >= Game.VisualSolveTotalSteps - 1)" title="Next step" aria-label="Next step">▶</button>
-
-                        <input type="range"
-                               class="visual-solver-slider"
-                               min="0"
-                               max="@(Math.Max(0, Game.VisualSolveTotalSteps - 1))"
-                               value="@Game.VisualSolveStepIndex"
-                               @oninput="OnVisualSolveStepInput"
-                               aria-label="Solver playback step" />
-
-                        <select class="select-input visual-solver-speed" @bind="visualSolveSpeedMs" aria-label="Playback speed" title="Playback Speed">
-                            <option value="450">0.5x</option>
-                            <option value="220">1x</option>
-                            <option value="110">2x</option>
-                            <option value="45">5x</option>
-                            <option value="15">Max</option>
-                        </select>
-
-                        <button class="btn btn-success visual-solver-btn" @onclick="ApplyVisualSolve" title="Apply complete solution to the board">✓ Apply</button>
-                        <button class="btn btn-secondary visual-solver-btn" @onclick="DismissVisualSolve" title="Exit visual solver and return to your board" aria-label="Close visual solver">✕</button>
-                    </div>
-                </div>
-            }
-
             @if (Game.ShowHintHeatMap && !Game.IsVisualSolving && !Game.IsSolved && Game.EdgeHeatScores != null)
             {
                 <div class="heatmap-legend" role="status" aria-label="Hint heat map active">
@@ -573,13 +573,13 @@
                     <li><strong>Right-Click or Drag</strong>: mark Excluded crosses (X).</li>
                     <li><strong>Shift + Click</strong>: reverses the cycling direction of left and right clicks.</li>
                     <li><strong>Clicking near cell center</strong>: automatically routes to the closest edge of the cell!</li>
-                    <li><strong>Cell shading option</strong>: when enabled, clicking shades cells to assist with loop parity reasoning.</li>
+                    <li><strong>Cell shading option</strong>: when enabled, clicking or dragging from near the center of a cell shades cells to assist with loop parity reasoning.</li>
                     <li><strong>Restrict invalid option</strong>: when enabled, moves causing obvious contradictions (e.g. vertex degree > 2) are blocked. When off (default), moves cycle freely.</li>
                     <li><strong>Two-Finger Touch / Wheel</strong>: Pan by dragging with two fingers (or middle-mouse drag); pinch to zoom (or use mouse wheel or HUD buttons). Single-finger drag remains for drawing lines!</li>
                     <li><strong>Share</strong>: Copy a compact URL link carrying the exact puzzle to share with friends.</li>
                     <li><strong>Fix (Ctrl+F)</strong>: Save a checkpoint (current moves turn green and become locked against accidental changes).</li>
                     <li><strong>Unfix (Ctrl+U)</strong>: Clear checkpoint and unlock fixed edges.</li>
-                    <li><strong>Revert (Ctrl+R)</strong>: Rollback all moves made after your last checkpoint.</li>
+                    <li><strong>Revert (Ctrl+R)</strong>: Rollback all moves made after your last checkpoint (or back to the start of the puzzle if no checkpoint is set).</li>
                     <li><strong>Hint (Ctrl+H) &amp; Do Hint (Ctrl+Shift+H)</strong>: Hint highlights a logically deducible edge without spoiling whether it is a line or X; Do Hint applies it and explains why.</li>
                     <li><strong>Heat Map</strong>: Overlay a live warm glow showing the most productive regions of the board to examine next, without spoiling the move.</li>
                     <li><strong>Reset &amp; Solve</strong>: Reset clears your moves and restarts the current puzzle; Solve lets you reveal the full solution or step through it visually.</li>
@@ -696,6 +696,16 @@
                             <option value="@MouseWheelMode.Zoom">Zoom In / Out (Default)</option>
                             <option value="@MouseWheelMode.UndoRedo">Undo / Redo</option>
                         </select>
+                    </div>
+
+                    <div class="settings-range-row">
+                        <div class="settings-range-header">
+                            <label for="setting-deadzone">Drag corner dead zone</label>
+                            <span class="settings-value-badge">@($"{Game.DragDeadZonePx:0} px")</span>
+                        </div>
+                        <input id="setting-deadzone" type="range" min="0" max="30" step="1"
+                               @bind="Game.DragDeadZonePx" @bind:event="oninput" @bind:after="OnSettingsChangedAsync" />
+                        <small class="settings-hint">Higher values give a wider buffer around intersections to avoid accidental edges while dragging</small>
                     </div>
 
                     <label class="settings-check-row">
@@ -848,8 +858,22 @@
         public float CenterX { get; init; }
         public float CenterY { get; init; }
         public required string[] CellPolygons { get; init; }
-        public required (float Cx, float Cy, bool Valid)[] CellCentroids { get; init; }
-        public required (float X1, float Y1, float X2, float Y2)[] EdgeExtents { get; init; }
+        public required float[] CellMidX { get; init; }
+        public required float[] CellMidY { get; init; }
+        public required int[] CellPolyStart { get; init; }
+        public required int[] CellPolyCount { get; init; }
+        public required float[] CellPolyX { get; init; }
+        public required float[] CellPolyY { get; init; }
+        public required float[] CellMinX { get; init; }
+        public required float[] CellMaxX { get; init; }
+        public required float[] CellMinY { get; init; }
+        public required float[] CellMaxY { get; init; }
+        public required float[] CellInradius { get; init; }
+        public required float[] EdgeX1 { get; init; }
+        public required float[] EdgeY1 { get; init; }
+        public required float[] EdgeX2 { get; init; }
+        public required float[] EdgeY2 { get; init; }
+        public required float[] EdgeLength { get; init; }
         public required string[] EdgeX1Str { get; init; }
         public required string[] EdgeY1Str { get; init; }
         public required string[] EdgeX2Str { get; init; }
@@ -889,44 +913,98 @@
         if (baseW < 10) baseW = 100;
         if (baseH < 10) baseH = 100;
 
-        var cellPolygons = new string[mesh.Cells.Count];
-        var cellCentroids = new (float Cx, float Cy, bool Valid)[mesh.Cells.Count];
+        int eCount = mesh.Edges.Count;
+        var edgeX1 = new float[eCount];
+        var edgeY1 = new float[eCount];
+        var edgeX2 = new float[eCount];
+        var edgeY2 = new float[eCount];
+        var edgeLength = new float[eCount];
+        var edgeX1Str = new string[eCount];
+        var edgeY1Str = new string[eCount];
+        var edgeX2Str = new string[eCount];
+        var edgeY2Str = new string[eCount];
+        for (int e = 0; e < eCount; e++)
+        {
+            mesh.GetEdgeExtent(mesh.Edges[e], out float rx1, out float ry1, out float rx2, out float ry2);
+            float sx1 = rx1 * S, sy1 = ry1 * S, sx2 = rx2 * S, sy2 = ry2 * S;
+            edgeX1[e] = sx1;
+            edgeY1[e] = sy1;
+            edgeX2[e] = sx2;
+            edgeY2[e] = sy2;
+            float dx = sx2 - sx1;
+            float dy = sy2 - sy1;
+            edgeLength[e] = MathF.Sqrt(dx * dx + dy * dy);
+            edgeX1Str[e] = sx1.ToString("0.#", CultureInfo.InvariantCulture);
+            edgeY1Str[e] = sy1.ToString("0.#", CultureInfo.InvariantCulture);
+            edgeX2Str[e] = sx2.ToString("0.#", CultureInfo.InvariantCulture);
+            edgeY2Str[e] = sy2.ToString("0.#", CultureInfo.InvariantCulture);
+        }
+
+        int cCount = mesh.Cells.Count;
+        int totalCellCorners = 0;
+        for (int c = 0; c < cCount; c++)
+            totalCellCorners += mesh.Cells[c].Intersections.Count;
+
+        var cellPolygons = new string[cCount];
+        var cellMidX = new float[cCount];
+        var cellMidY = new float[cCount];
+        var cellPolyStart = new int[cCount];
+        var cellPolyCount = new int[cCount];
+        var cellPolyX = new float[totalCellCorners];
+        var cellPolyY = new float[totalCellCorners];
+        var cellMinX = new float[cCount];
+        var cellMaxX = new float[cCount];
+        var cellMinY = new float[cCount];
+        var cellMaxY = new float[cCount];
+        var cellInradius = new float[cCount];
         var sb = new System.Text.StringBuilder();
-        for (int c = 0; c < mesh.Cells.Count; c++)
+        int polyCursor = 0;
+        for (int c = 0; c < cCount; c++)
         {
             var cell = mesh.Cells[c];
             sb.Clear();
             float sumX = 0, sumY = 0;
-            for (int k = 0; k < cell.Intersections.Count; k++)
+            float cMinX = float.MaxValue, cMinY = float.MaxValue;
+            float cMaxX = float.MinValue, cMaxY = float.MinValue;
+            int cornerCount = cell.Intersections.Count;
+            cellPolyStart[c] = polyCursor;
+            cellPolyCount[c] = cornerCount;
+            for (int k = 0; k < cornerCount; k++)
             {
                 var inter = mesh.Intersections[cell.Intersections[k]];
                 float px = inter.X * S;
                 float py = inter.Y * S;
+                cellPolyX[polyCursor] = px;
+                cellPolyY[polyCursor] = py;
+                polyCursor++;
+                if (px < cMinX) cMinX = px;
+                if (py < cMinY) cMinY = py;
+                if (px > cMaxX) cMaxX = px;
+                if (py > cMaxY) cMaxY = py;
                 sumX += px;
                 sumY += py;
                 if (k > 0) sb.Append(' ');
                 sb.AppendFormat(CultureInfo.InvariantCulture, "{0:F1},{1:F1}", px, py);
             }
             cellPolygons[c] = sb.ToString();
-            cellCentroids[c] = cell.Intersections.Count > 0
-                ? (sumX / cell.Intersections.Count, sumY / cell.Intersections.Count, true)
-                : (0f, 0f, false);
-        }
+            cellMinX[c] = cMinX;
+            cellMaxX[c] = cMaxX;
+            cellMinY[c] = cMinY;
+            cellMaxY[c] = cMaxY;
 
-        var edgeExtents = new (float X1, float Y1, float X2, float Y2)[mesh.Edges.Count];
-        var edgeX1Str = new string[mesh.Edges.Count];
-        var edgeY1Str = new string[mesh.Edges.Count];
-        var edgeX2Str = new string[mesh.Edges.Count];
-        var edgeY2Str = new string[mesh.Edges.Count];
-        for (int e = 0; e < mesh.Edges.Count; e++)
-        {
-            mesh.GetEdgeExtent(mesh.Edges[e], out float rx1, out float ry1, out float rx2, out float ry2);
-            float sx1 = rx1 * S, sy1 = ry1 * S, sx2 = rx2 * S, sy2 = ry2 * S;
-            edgeExtents[e] = (sx1, sy1, sx2, sy2);
-            edgeX1Str[e] = sx1.ToString("0.#", CultureInfo.InvariantCulture);
-            edgeY1Str[e] = sy1.ToString("0.#", CultureInfo.InvariantCulture);
-            edgeX2Str[e] = sx2.ToString("0.#", CultureInfo.InvariantCulture);
-            edgeY2Str[e] = sy2.ToString("0.#", CultureInfo.InvariantCulture);
+            float midX = cornerCount > 0 ? sumX / cornerCount : 0f;
+            float midY = cornerCount > 0 ? sumY / cornerCount : 0f;
+            cellMidX[c] = midX;
+            cellMidY[c] = midY;
+
+            float minEdgeDistSq = float.MaxValue;
+            for (int k = 0; k < cell.Edges.Count; k++)
+            {
+                int eIdx = cell.Edges[k];
+                float dSq = BoardHitTester.DistanceToSegmentSq(midX, midY, edgeX1[eIdx], edgeY1[eIdx], edgeX2[eIdx], edgeY2[eIdx]);
+                if (dSq < minEdgeDistSq) minEdgeDistSq = dSq;
+            }
+            cellInradius[c] = minEdgeDistSq < float.MaxValue ? MathF.Sqrt(minEdgeDistSq) : 16.0f;
         }
 
         geometryCache = new MeshGeometryCache
@@ -937,8 +1015,22 @@
             CenterX = (minX + maxX) / 2.0f,
             CenterY = (minY + maxY) / 2.0f,
             CellPolygons = cellPolygons,
-            CellCentroids = cellCentroids,
-            EdgeExtents = edgeExtents,
+            CellMidX = cellMidX,
+            CellMidY = cellMidY,
+            CellPolyStart = cellPolyStart,
+            CellPolyCount = cellPolyCount,
+            CellPolyX = cellPolyX,
+            CellPolyY = cellPolyY,
+            CellMinX = cellMinX,
+            CellMaxX = cellMaxX,
+            CellMinY = cellMinY,
+            CellMaxY = cellMaxY,
+            CellInradius = cellInradius,
+            EdgeX1 = edgeX1,
+            EdgeY1 = edgeY1,
+            EdgeX2 = edgeX2,
+            EdgeY2 = edgeY2,
+            EdgeLength = edgeLength,
             EdgeX1Str = edgeX1Str,
             EdgeY1Str = edgeY1Str,
             EdgeX2Str = edgeX2Str,
@@ -993,8 +1085,12 @@
 
     private bool isPointerDown = false;
     private EdgeState? dragTargetState = null;
+    private int? dragTargetCellColor = null;
     private int lastClosestEdge = -1;
     private int lastClosestCell = -1;
+    private float lastDragX = 0f;
+    private float lastDragY = 0f;
+    private bool hasLastDragPos = false;
     private bool speculativeFirstTouchToggled = false;
     private int draggedEdgesCount = 0;
     private IDisposable? timer;
@@ -1791,89 +1887,30 @@
         Game.SizeText = $"{w}x{h}";
     }
 
-    private static float DistanceToSegmentSq(float px, float py, float sx, float sy, float ex, float ey)
-    {
-        float dx = ex - sx;
-        float dy = ey - sy;
-        float lenSq = dx * dx + dy * dy;
-        if (lenSq == 0)
-        {
-            float ddx = px - sx;
-            float ddy = py - sy;
-            return ddx * ddx + ddy * ddy;
-        }
-        float t = Math.Clamp(((px - sx) * dx + (py - sy) * dy) / lenSq, 0.0f, 1.0f);
-        float nearX = sx + t * dx;
-        float nearY = sy + t * dy;
-        float distx = nearX - px;
-        float disty = nearY - py;
-        return distx * distx + disty * disty;
-    }
-
-    private void FindClosest(float px, float py, out int closestEdge, out int closestCell, float minSep = 0.0f)
+    private void FindClosest(float px, float py, out int closestEdge, out int closestCell)
     {
         closestEdge = -1;
         closestCell = -1;
         if (Game.CurrentMesh == null) return;
 
         var geom = GetOrBuildGeometryCache(Game.CurrentMesh);
-        float distanceSq = float.MaxValue;
-        float secondDistanceSq = float.MaxValue;
-
-        var edgeExtents = geom.EdgeExtents;
-        for (int i = 0; i < edgeExtents.Length; i++)
-        {
-            var (x1, y1, x2, y2) = edgeExtents[i];
-            float curDistSq = DistanceToSegmentSq(px, py, x1, y1, x2, y2);
-            if (curDistSq <= distanceSq)
-            {
-                secondDistanceSq = distanceSq;
-                distanceSq = curDistSq;
-                closestEdge = i;
-            }
-            else if (curDistSq <= secondDistanceSq)
-            {
-                secondDistanceSq = curDistSq;
-            }
-        }
-
-        if (Game.ShowCellColors)
-        {
-            var centroids = geom.CellCentroids;
-            for (int c = 0; c < centroids.Length; c++)
-            {
-                if (!centroids[c].Valid) continue;
-                float distx = centroids[c].Cx - px;
-                float disty = centroids[c].Cy - py;
-                float curDistSq = distx * distx + disty * disty;
-                if (curDistSq <= distanceSq)
-                {
-                    closestEdge = -1;
-                    closestCell = c;
-                    secondDistanceSq = distanceSq;
-                    distanceSq = curDistSq;
-                }
-                else if (curDistSq <= secondDistanceSq)
-                {
-                    secondDistanceSq = curDistSq;
-                }
-            }
-        }
-
-        // Ignore clicks too far away (> 1.2 grid units from any element)
-        float maxAllowedSq = (1.2f * S) * (1.2f * S);
-        if (distanceSq > maxAllowedSq)
-        {
-            closestEdge = -1;
-            closestCell = -1;
-            return;
-        }
-
-        if (minSep > 0 && distanceSq + 2 * minSep * MathF.Sqrt(distanceSq) + minSep * minSep > secondDistanceSq)
-        {
-            closestEdge = -1;
-            closestCell = -1;
-        }
+        BoardHitTester.FindClosest(
+            px,
+            py,
+            geom.EdgeX1,
+            geom.EdgeY1,
+            geom.EdgeX2,
+            geom.EdgeY2,
+            geom.EdgeLength,
+            geom.CellMidX,
+            geom.CellMidY,
+            includeCells: Game.ShowCellColors,
+            maxAllowedDistSvg: 1.2f * S,
+            applyMinSep: false,
+            pxPerSvg: 1.0f,
+            isTouch: false,
+            out closestEdge,
+            out closestCell);
     }
 
     [JSInvokable]
@@ -1883,10 +1920,15 @@
 
         float fx = (float)x;
         float fy = (float)y;
-        FindClosest(fx, fy, out int closestEdge, out int closestCell, 0.0f);
+        FindClosest(fx, fy, out int closestEdge, out int closestCell);
 
         lastClosestEdge = closestEdge;
         lastClosestCell = closestCell;
+        dragTargetState = null;
+        dragTargetCellColor = null;
+        lastDragX = fx;
+        lastDragY = fy;
+        hasLastDragPos = true;
         speculativeFirstTouchToggled = false;
         draggedEdgesCount = 0;
 
@@ -1917,6 +1959,7 @@
             if (Game.ToggleCellColor(closestCell, isAlt))
             {
                 isPointerDown = true;
+                dragTargetCellColor = Game.CurrentMesh.Cells[closestCell].Color;
                 speculativeFirstTouchToggled = true;
             }
         }
@@ -1927,23 +1970,102 @@
     }
 
     [JSInvokable]
-    public void OnSvgPointerMove(double x, double y)
+    public void OnSvgPointerMoveBatch(double[] coords, double pxPerSvg, bool isTouch)
     {
         if (!isPointerDown || Game.CurrentMesh == null || Game.IsGenerating || Game.IsBusy) return;
-        if (!dragTargetState.HasValue) return;
+        if (coords == null || coords.Length < 2) return;
 
-        float fx = (float)x;
-        float fy = (float)y;
-        float minSep = 8.0f; // 8px buffer to avoid edge flutter during drag
-        FindClosest(fx, fy, out int closestEdge, out int closestCell, minSep);
+        bool isEdgeDrag = dragTargetState.HasValue;
+        bool isCellDrag = !isEdgeDrag && dragTargetCellColor.HasValue && Game.ShowCellColors;
+        if (!isEdgeDrag && !isCellDrag) return;
 
-        if (closestEdge != -1 && closestEdge != lastClosestEdge)
+        var geom = GetOrBuildGeometryCache(Game.CurrentMesh);
+        float scale = (float)pxPerSvg;
+
+        if (isEdgeDrag)
         {
-            lastClosestEdge = closestEdge;
-            if (!Game.MarkedEdges.Contains(closestEdge))
+            EdgeState targetState = dragTargetState!.Value;
+
+            for (int i = 0; i + 1 < coords.Length; i += 2)
             {
-                if (Game.SetEdgeDirect(closestEdge, dragTargetState.Value))
-                    draggedEdgesCount++;
+                float fx = (float)coords[i];
+                float fy = (float)coords[i + 1];
+                float fromX = hasLastDragPos ? lastDragX : fx;
+                float fromY = hasLastDragPos ? lastDragY : fy;
+
+                BoardHitTester.SampleDragSegment(
+                    fromX,
+                    fromY,
+                    fx,
+                    fy,
+                    geom.EdgeX1,
+                    geom.EdgeY1,
+                    geom.EdgeX2,
+                    geom.EdgeY2,
+                    geom.EdgeLength,
+                    maxAllowedDistSvg: 1.2f * S,
+                    pxPerSvg: scale,
+                    isTouch: isTouch,
+                    edgeIdx =>
+                    {
+                        if (edgeIdx != lastClosestEdge)
+                        {
+                            lastClosestEdge = edgeIdx;
+                            if (!Game.MarkedEdges.Contains(edgeIdx))
+                            {
+                                if (Game.SetEdgeDirect(edgeIdx, targetState))
+                                    draggedEdgesCount++;
+                            }
+                        }
+                    },
+                    customMouseMinSepCssPx: (float)Game.DragDeadZonePx);
+
+                lastDragX = fx;
+                lastDragY = fy;
+                hasLastDragPos = true;
+            }
+        }
+        else
+        {
+            int targetColor = dragTargetCellColor!.Value;
+
+            for (int i = 0; i + 1 < coords.Length; i += 2)
+            {
+                float fx = (float)coords[i];
+                float fy = (float)coords[i + 1];
+                float fromX = hasLastDragPos ? lastDragX : fx;
+                float fromY = hasLastDragPos ? lastDragY : fy;
+
+                BoardHitTester.SampleCellDragSegment(
+                    fromX,
+                    fromY,
+                    fx,
+                    fy,
+                    geom.CellPolyStart,
+                    geom.CellPolyCount,
+                    geom.CellPolyX,
+                    geom.CellPolyY,
+                    geom.CellMinX,
+                    geom.CellMaxX,
+                    geom.CellMinY,
+                    geom.CellMaxY,
+                    geom.CellInradius,
+                    pxPerSvg: scale,
+                    isTouch: isTouch,
+                    cellIdx =>
+                    {
+                        if (cellIdx != lastClosestCell)
+                        {
+                            lastClosestCell = cellIdx;
+                            if (Game.SetCellColorDirect(cellIdx, targetColor))
+                                draggedEdgesCount++;
+                        }
+                    },
+                    customMouseMinSepCssPx: (float)Game.DragDeadZonePx);
+
+                lastDragX = fx;
+                lastDragY = fy;
+                hasLastDragPos = true;
             }
         }
     }
@@ -1953,8 +2075,10 @@
     {
         isPointerDown = false;
         dragTargetState = null;
+        dragTargetCellColor = null;
         lastClosestEdge = -1;
         lastClosestCell = -1;
+        hasLastDragPos = false;
         speculativeFirstTouchToggled = false;
         draggedEdgesCount = 0;
     }

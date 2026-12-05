@@ -180,7 +180,10 @@ namespace TwistNTurn
         UndoNode? marked = null;
 
         public bool IsMarked => marked != null;
+        public bool HasMark => marked != null;
+        public bool IsAtMark => marked != null && marked == current;
         public bool CanRevert => marked != null && current != marked && IsDescendantOrSelf(current, marked);
+        public bool CanRevertToMarkOrRoot => current != ((marked != null && IsDescendantOrSelf(current, marked)) ? marked : root);
 
         private static bool IsDescendantOrSelf(UndoNode node, UndoNode potentialAncestor)
         {
@@ -200,6 +203,16 @@ namespace TwistNTurn
                 return;
             while (current != marked && CanUndo)
                 Undo();
+        }
+
+        public bool RevertToMarkOrRoot()
+        {
+            UndoNode target = (marked != null && IsDescendantOrSelf(current, marked)) ? marked : root;
+            if (current == target)
+                return false;
+            while (current != target && CanUndo)
+                Undo();
+            return true;
         }
 
         public object? ClearMark()

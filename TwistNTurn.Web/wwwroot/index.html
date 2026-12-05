@@ -15,7 +15,7 @@
     <link rel="apple-touch-icon" href="icon-192.png" />
     <link rel="icon" type="image/png" href="icon-192.png" />
     <link rel="preload" id="webassembly" />
-    <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="css/app.css?v=9" />
     <script type="importmap"></script>
     <script>
         (function() {
@@ -148,24 +148,26 @@
             },
             hasPendingPwaUpdate: () => !!window._twistPwaUpdateReady,
             reloadFromServer: async () => {
-                try {
-                    if (window._twistWaitingWorker) {
-                        const waiting = window._twistWaitingWorker;
-                        window._twistWaitingWorker = null;
-                        window._twistPwaUpdateReady = false;
-                        await new Promise(resolve => {
-                            let settled = false;
-                            const finish = () => { if (!settled) { settled = true; resolve(); } };
-                            if ('serviceWorker' in navigator) {
-                                navigator.serviceWorker.addEventListener('controllerchange', finish, { once: true });
-                            }
-                            waiting.postMessage({ type: 'SKIP_WAITING' });
-                            setTimeout(finish, 1500);
-                        });
+                let reloading = false;
+                const doReload = () => {
+                    if (!reloading) {
+                        reloading = true;
                         window.location.reload();
-                        return;
                     }
+                };
+                try {
                     if ('serviceWorker' in navigator) {
+                        const reg = await navigator.serviceWorker.getRegistration();
+                        const waiting = (reg && reg.waiting)
+                            || (window._twistWaitingWorker && window._twistWaitingWorker.state === 'installed' ? window._twistWaitingWorker : null);
+                        if (waiting) {
+                            window._twistWaitingWorker = null;
+                            window._twistPwaUpdateReady = false;
+                            navigator.serviceWorker.addEventListener('controllerchange', doReload, { once: true });
+                            waiting.postMessage({ type: 'SKIP_WAITING' });
+                            setTimeout(doReload, 1500);
+                            return;
+                        }
                         const regs = await navigator.serviceWorker.getRegistrations();
                         for (let r of regs) await r.unregister();
                     }
@@ -174,7 +176,7 @@
                         for (let k of keys) await caches.delete(k);
                     }
                 } catch (_) {}
-                window.location.reload();
+                doReload();
             }
         };
 
@@ -281,15 +283,34 @@
             let firstTouchDispatched = false;
             let firstTouchMovedDist = 0;
 
-            let pendingMoveCoords = null;
             let moveRafId = null;
+            let pendingMoveCoords = [];
+            let pendingMoveScale = 1.0;
+            let pendingMoveIsTouch = false;
+            let lastQueuedClientX = NaN;
+            let lastQueuedClientY = NaN;
 
             function flushPendingMove() {
                 moveRafId = null;
-                if (!pendingMoveCoords) return;
-                const coords = pendingMoveCoords;
-                pendingMoveCoords = null;
-                safeInvoke(svg._dotNetRef, 'OnSvgPointerMove', coords.x, coords.y);
+                if (pendingMoveCoords.length > 0 && svg._dotNetRef) {
+                    const batch = pendingMoveCoords;
+                    const scale = pendingMoveScale;
+                    const isTouch = pendingMoveIsTouch;
+                    pendingMoveCoords = [];
+                    lastQueuedClientX = NaN;
+                    lastQueuedClientY = NaN;
+                    safeInvoke(svg._dotNetRef, 'OnSvgPointerMoveBatch', batch, scale, isTouch);
+                }
+            }
+
+            function clearPendingMove() {
+                pendingMoveCoords = [];
+                lastQueuedClientX = NaN;
+                lastQueuedClientY = NaN;
+                if (moveRafId !== null) {
+                    cancelAnimationFrame(moveRafId);
+                    moveRafId = null;
+                }
             }
 
             function resetPinchBaseline() {
@@ -311,7 +332,8 @@
                 if (!ctm || !ctm.a || !ctm.d) return null;
                 let p = pt.matrixTransform(ctm.inverse());
                 if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return null;
-                return { x: p.x, y: p.y };
+                let scale = Math.hypot(ctm.a, ctm.b);
+                return { x: p.x, y: p.y, scale: scale > 0 ? scale : 1.0 };
             }
 
             svg.onpointerdown = (e) => {
@@ -354,6 +376,8 @@
                     const isStationary = firstTouchMovedDist <= 20;
                     const shouldRevert = firstTouchDispatched && (elapsed <= 300 || (elapsed <= 600 && isStationary));
 
+                    clearPendingMove();
+
                     if (shouldRevert) {
                         safeInvoke(svg._dotNetRef, 'OnRevertFirstTouch');
                     } else {
@@ -389,10 +413,32 @@
                     }
 
                     if (e.buttons === 0) return;
-                    let coords = getSvgCoords(e);
-                    if (!coords) return;
-                    pendingMoveCoords = coords;
-                    if (moveRafId === null) {
+                    const samples = (typeof e.getCoalescedEvents === 'function') ? e.getCoalescedEvents() : null;
+                    const list = (samples && samples.length > 0) ? samples : [e];
+                    pendingMoveIsTouch = (e.pointerType === 'touch');
+
+                    for (let i = 0; i < list.length; i++) {
+                        const ev = list[i];
+                        const isLast = (i === list.length - 1);
+                        if (!isLast && !Number.isNaN(lastQueuedClientX)) {
+                            const moved = Math.hypot(ev.clientX - lastQueuedClientX, ev.clientY - lastQueuedClientY);
+                            if (moved < 2.0) continue;
+                        }
+                        let coords = getSvgCoords(ev);
+                        if (!coords) continue;
+                        pendingMoveScale = coords.scale;
+                        if (pendingMoveCoords.length < 32) {
+                            pendingMoveCoords.push(coords.x, coords.y);
+                        } else {
+                            // Keep the latest endpoint if a frame had >16 raw events
+                            pendingMoveCoords[pendingMoveCoords.length - 2] = coords.x;
+                            pendingMoveCoords[pendingMoveCoords.length - 1] = coords.y;
+                        }
+                        lastQueuedClientX = ev.clientX;
+                        lastQueuedClientY = ev.clientY;
+                    }
+
+                    if (pendingMoveCoords.length > 0 && moveRafId === null) {
                         moveRafId = requestAnimationFrame(flushPendingMove);
                     }
                 } else if (activePointers.size === 2) {
@@ -427,6 +473,7 @@
                 if (e.type === 'pointercancel' && e.pointerId === firstTouchPointerId && firstTouchDispatched) {
                     const elapsed = performance.now() - firstTouchTime;
                     if (elapsed <= 600 && firstTouchMovedDist <= 20) {
+                        clearPendingMove();
                         safeInvoke(svg._dotNetRef, 'OnRevertFirstTouch');
                     }
                 }
@@ -440,10 +487,10 @@
                 }
                 if (activePointers.size === 0) {
                     isMiddlePanning = false;
-                    pendingMoveCoords = null;
-                    if (moveRafId !== null) {
-                        cancelAnimationFrame(moveRafId);
-                        moveRafId = null;
+                    if (e.type === 'pointercancel') {
+                        clearPendingMove();
+                    } else {
+                        flushPendingMove();
                     }
                     safeInvoke(svg._dotNetRef, 'OnSvgPointerUp');
                 } else {

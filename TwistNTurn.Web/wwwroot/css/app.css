@@ -109,6 +109,8 @@ body, html {
     gap: 0.75rem;
     box-shadow: 0 1px 3px 0 rgb(0 0 0 / 0.05);
     z-index: 10;
+    user-select: none;
+    -webkit-user-select: none;
     transition: background-color 0.2s ease, border-color 0.2s ease;
 }
 
@@ -263,6 +265,8 @@ body, html {
 .text-input {
     width: 75px;
     text-align: center;
+    user-select: text;
+    -webkit-user-select: text;
 }
 
 .checkbox-label {
@@ -371,12 +375,15 @@ body, html {
 /* Board Container & SVG */
 .board-container {
     flex: 1;
+    min-height: 0;
     position: relative;
     overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
     touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
     background-color: var(--bg-primary);
 }
 
@@ -638,7 +645,7 @@ body, html {
 /* Toast Notification */
 .toast-notification {
     position: fixed;
-    bottom: 2rem;
+    bottom: 2.75rem;
     left: 50%;
     transform: translateX(-50%);
     background: #0f172a;
@@ -678,11 +685,12 @@ body, html {
 .modal-card {
     background: var(--bg-surface);
     border-radius: 12px;
-    padding: 2rem;
+    padding: 1.5rem 2rem;
     max-width: 520px;
     width: 90%;
-    max-height: 85vh;
-    overflow-y: auto;
+    max-height: 88dvh;
+    display: flex;
+    flex-direction: column;
     box-shadow: var(--shadow-lg);
     text-align: center;
     border: 1px solid var(--border-color);
@@ -694,20 +702,24 @@ body, html {
     margin-top: 0;
     margin-bottom: 0.5rem;
     color: var(--text-primary);
+    flex-shrink: 0;
 }
 
 .modal-body {
     font-size: 1rem;
     color: var(--text-secondary);
-    margin-bottom: 1.5rem;
+    margin-bottom: 1.25rem;
     line-height: 1.6;
     text-align: left;
+    overflow-y: auto;
+    min-height: 0;
 }
 
 .modal-actions {
     display: flex;
     justify-content: flex-end;
     gap: 0.75rem;
+    flex-shrink: 0;
 }
 
 .victory-badge {
@@ -725,6 +737,8 @@ body, html {
     justify-content: space-between;
     font-size: 0.75rem;
     color: var(--text-secondary);
+    user-select: none;
+    -webkit-user-select: none;
 }
 
 .shortcut-badge {
@@ -898,6 +912,10 @@ body, html {
 
 /* Standard phone screens (<= 440px): Compact spacing and padding to fit comfortably on 360-440px */
 @media (max-width: 440px) {
+    .modal-card {
+        padding: 1.25rem;
+    }
+
     .game-header {
         padding: 0.35rem 0.45rem;
     }
@@ -911,13 +929,14 @@ body, html {
     }
 
     .action-buttons-group .btn {
-        min-height: 40px;
+        min-height: 44px;
+        min-width: 40px;
         padding: 0.35rem 0.42rem;
         font-size: 0.85rem;
     }
 
     .undo-btn, .redo-btn {
-        min-width: 38px;
+        min-width: 40px;
     }
 
     .undo-btn .btn-icon, .redo-btn .btn-icon {
@@ -929,15 +948,15 @@ body, html {
     }
 
     .action-meta-group .timer-box {
-        min-height: 40px;
+        min-height: 44px;
         padding: 0.35rem 0.42rem;
         font-size: 0.875rem;
         min-width: 3.2rem;
     }
 
     .menu-toggle-btn {
-        min-width: 38px;
-        min-height: 40px;
+        min-width: 42px;
+        min-height: 44px;
         padding: 0.35rem 0.45rem;
         font-size: 1.05rem;
     }
@@ -989,21 +1008,21 @@ body, html {
 
 /* PWA update banner */
 .update-banner {
-    position: fixed;
-    top: 0;
-    left: 0;
-    right: 0;
+    flex-shrink: 0;
     background: linear-gradient(135deg, var(--primary), #8b5cf6);
     color: #ffffff;
-    padding: 0.5rem 1rem;
+    padding: 0.4rem 0.85rem;
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 0.75rem;
+    flex-wrap: wrap;
+    gap: 0.45rem 0.75rem;
     font-size: 0.85rem;
     font-weight: 600;
-    z-index: 2000;
-    box-shadow: var(--shadow);
+    z-index: 20;
+    user-select: none;
+    -webkit-user-select: none;
+    animation: menu-slide-down 0.2s ease-out;
 }
 
 .update-banner .btn {
@@ -1210,21 +1229,22 @@ body, html {
 
 /* Conditional Visual Step-by-Step Solver Playback Bar */
 .visual-solver-bar {
-    position: absolute;
-    top: 0.75rem;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 30;
-    width: min(94vw, 640px);
+    flex-shrink: 0;
+    align-self: center;
+    margin: 0.45rem 0.5rem 0;
+    width: min(calc(100% - 1rem), 640px);
     background: var(--bg-surface);
     border: 1px solid var(--border-color);
     border-radius: 12px;
-    box-shadow: var(--shadow-lg);
-    padding: 0.55rem 0.75rem;
+    box-shadow: var(--shadow-sm);
+    padding: 0.5rem 0.75rem;
     display: flex;
     flex-direction: column;
-    gap: 0.45rem;
-    animation: banner-in 0.18s ease-out;
+    gap: 0.4rem;
+    z-index: 15;
+    user-select: none;
+    -webkit-user-select: none;
+    animation: menu-slide-down 0.18s ease-out;
 }
 
 .visual-solver-header {

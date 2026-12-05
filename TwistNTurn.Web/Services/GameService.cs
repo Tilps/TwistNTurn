@@ -80,6 +80,15 @@ namespace TwistNTurn.Web.Services
         public MouseWheelMode WheelMode { get; set; } = MouseWheelMode.Zoom;
         public bool ShowClock { get; set; } = true;
 
+        private double dragDeadZonePx = BoardHitTester.DefaultMouseMinSepCssPx;
+        public double DragDeadZonePx
+        {
+            get => dragDeadZonePx;
+            set => dragDeadZonePx = double.IsFinite(value)
+                ? Math.Clamp(value, 0.0, BoardHitTester.MaxCustomMouseMinSepCssPx)
+                : BoardHitTester.DefaultMouseMinSepCssPx;
+        }
+
         // Generator Overrides
         private double generateLengthFraction = 0.5;
         public double GenerateLengthFraction
@@ -412,6 +421,7 @@ namespace TwistNTurn.Web.Services
             AutoStart = AutoStart,
             WheelMode = WheelMode,
             ShowClock = ShowClock,
+            DragDeadZonePx = DragDeadZonePx,
             GenerateLengthFraction = GenerateLengthFraction,
             GenerateBoringFraction = GenerateBoringFraction,
             SolverModeOverride = SolverModeOverride
@@ -430,6 +440,7 @@ namespace TwistNTurn.Web.Services
             AutoStart = prefs.AutoStart;
             WheelMode = Enum.IsDefined(prefs.WheelMode) ? prefs.WheelMode : MouseWheelMode.Zoom;
             ShowClock = prefs.ShowClock;
+            DragDeadZonePx = prefs.DragDeadZonePx;
             GenerateLengthFraction = prefs.GenerateLengthFraction;
             GenerateBoringFraction = prefs.GenerateBoringFraction;
             SolverModeOverride = Enum.IsDefined(prefs.SolverModeOverride) ? prefs.SolverModeOverride : GeneratorSolverMode.Auto;
@@ -656,6 +667,29 @@ namespace TwistNTurn.Web.Services
             return false;
         }
 
+        public bool SetCellColorDirect(int cellIndex, int targetColor)
+        {
+            if (CurrentMesh == null || IsGenerating || IsBusy || cellIndex < 0 || cellIndex >= CurrentMesh.Cells.Count)
+                return false;
+
+            int normalized = targetColor is -1 or 0 or 1 ? targetColor : 0;
+            bool dismissedVisual = DismissVisualSolveInternal();
+            if (CurrentMesh.Cells[cellIndex].Color == normalized)
+            {
+                if (dismissedVisual) NotifyVisualChanged();
+                return false;
+            }
+
+            var action = new PuzzleSetCellColorAction(CurrentMesh, cellIndex, normalized);
+            if (UndoTree.Do(action))
+            {
+                NotifyChanged();
+                return true;
+            }
+            if (dismissedVisual) NotifyVisualChanged();
+            return false;
+        }
+
         public void Undo()
         {
             if (IsGenerating || IsBusy) return;
@@ -705,9 +739,47 @@ namespace TwistNTurn.Web.Services
             }
         }
 
+        private void ClearPreVictoryCheckpoint()
+        {
+            preVictoryMarkedEdges = null;
+            preVictoryUndoMark = null;
+            preVictoryUndoTree = null;
+        }
+
+        private static int[] CollectNonEmptyEdges(Mesh mesh)
+        {
+            var list = new List<int>();
+            for (int i = 0; i < mesh.Edges.Count; i++)
+            {
+                if (mesh.Edges[i].State != EdgeState.Empty)
+                    list.Add(i);
+            }
+            return [.. list];
+        }
+
         public void Fix()
         {
             if (CurrentMesh == null || IsGenerating || IsBusy) return;
+            bool dismissedVisual = DismissVisualSolveInternal();
+            ClearPreVictoryCheckpoint();
+
+            int[] newMarked = CollectNonEmptyEdges(CurrentMesh);
+            if (UndoTree.IsAtMark && MarkedEdges.Count == newMarked.Length && newMarked.All(MarkedEdges.Contains))
+            {
+                if (dismissedVisual) NotifyChanged();
+                return;
+            }
+
+            var action = new PuzzleCheckpointAction(UndoTree, MarkedEdges, newMarked, markNode: true);
+            if (UndoTree.Do(action))
+            {
+                NotifyChanged();
+            }
+        }
+
+        private void ApplyVictoryAutoFix()
+        {
+            if (CurrentMesh == null) return;
             DismissVisualSolveInternal();
             MarkedEdges.Clear();
             for (int i = 0; i < CurrentMesh.Edges.Count; i++)
@@ -716,35 +788,42 @@ namespace TwistNTurn.Web.Services
                     MarkedEdges.Add(i);
             }
             UndoTree.Mark();
-            NotifyChanged();
         }
 
         public void Unfix()
         {
             if (IsGenerating || IsBusy) return;
-            DismissVisualSolveInternal();
-            MarkedEdges.Clear();
-            UndoTree.ClearMark();
-            preVictoryMarkedEdges = null;
-            preVictoryUndoMark = null;
-            preVictoryUndoTree = null;
-            CheckSolution();
-            NotifyChanged();
+            bool dismissedVisual = DismissVisualSolveInternal();
+            if (MarkedEdges.Count == 0 && !UndoTree.HasMark)
+            {
+                if (dismissedVisual) NotifyChanged();
+                return;
+            }
+
+            ClearPreVictoryCheckpoint();
+            var action = new PuzzleCheckpointAction(UndoTree, MarkedEdges, [], markNode: false);
+            if (UndoTree.Do(action))
+            {
+                CheckSolution();
+                NotifyChanged();
+            }
         }
 
         public void RevertToFix()
         {
             if (IsGenerating || IsBusy) return;
             bool dismissedVisual = DismissVisualSolveInternal();
-            if (!UndoTree.CanRevert)
+            bool reverted = UndoTree.RevertToMarkOrRoot();
+            if (reverted)
             {
-                if (dismissedVisual) NotifyVisualChanged();
-                return;
+                WasAutoSolved = UndoTree.CurrentAction is PuzzleBatchSolveAction;
+                CheckSolution();
+                NotifyChanged();
             }
-            UndoTree.RevertToMark();
-            WasAutoSolved = UndoTree.CurrentAction is PuzzleBatchSolveAction;
-            CheckSolution();
-            NotifyChanged();
+            else if (dismissedVisual)
+            {
+                NotifyChanged();
+            }
         }
 
         // Checkpoint state captured just before the victory auto-Fix, so it can be
@@ -767,7 +846,7 @@ namespace TwistNTurn.Web.Services
                 preVictoryUndoMark = UndoTree.GetMarkedDirect();
                 preVictoryUndoTree = UndoTree;
                 IsSolved = true;
-                Fix(); // Auto-fix solution upon victory
+                ApplyVictoryAutoFix(); // Auto-fix solution upon victory
             }
             else if (!currentlySolved && IsSolved)
             {
@@ -779,11 +858,11 @@ namespace TwistNTurn.Web.Services
                 }
                 if (preVictoryMarkedEdges != null && ReferenceEquals(preVictoryUndoTree, UndoTree))
                 {
-                    MarkedEdges = [.. preVictoryMarkedEdges];
+                    MarkedEdges.Clear();
+                    foreach (int m in preVictoryMarkedEdges)
+                        MarkedEdges.Add(m);
                     UndoTree.SetMarkedDirect(preVictoryUndoMark);
-                    preVictoryMarkedEdges = null;
-                    preVictoryUndoMark = null;
-                    preVictoryUndoTree = null;
+                    ClearPreVictoryCheckpoint();
                 }
             }
         }
@@ -1575,6 +1654,7 @@ namespace TwistNTurn.Web.Services
         public bool AutoStart { get; set; } = false;
         public MouseWheelMode WheelMode { get; set; } = MouseWheelMode.Zoom;
         public bool ShowClock { get; set; } = true;
+        public double DragDeadZonePx { get; set; } = BoardHitTester.DefaultMouseMinSepCssPx;
         public double GenerateLengthFraction { get; set; } = 0.5;
         public double GenerateBoringFraction { get; set; } = 0.01;
         public GeneratorSolverMode SolverModeOverride { get; set; } = GeneratorSolverMode.Auto;
