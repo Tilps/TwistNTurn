@@ -1149,7 +1149,7 @@
             suppressNextVictoryModal = true;
             try
             {
-                // 1. Check URL hash for shared puzzle (#p=... or #puzzle=...)
+                // 1a. Check URL hash for shared puzzle (#p=... or #puzzle=...)
                 try
                 {
                     string hash = await JS.InvokeAsync<string>("twistHelpers.getUrlHash");
@@ -1161,6 +1161,28 @@
                 catch (Exception ex)
                 {
                     Console.WriteLine($"Failed to load puzzle from hash: {ex.Message}");
+                }
+
+                // 1b. Check URL query string for legacy/shared puzzle (?puzzle=... or ?p=...)
+                if (!loaded)
+                {
+                    try
+                    {
+                        string search = await JS.InvokeAsync<string>("twistHelpers.getUrlSearch");
+                        if (!string.IsNullOrEmpty(search))
+                        {
+                            loaded = await TryLoadPuzzleFromQueryAsync(search);
+                            if (loaded)
+                            {
+                                string shareCode = Game.GetShareCode();
+                                await SafeInvokeVoidAsync("twistHelpers.setUrlHash", string.IsNullOrEmpty(shareCode) ? "" : $"p={shareCode}");
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"Failed to load puzzle from query string: {ex.Message}");
+                    }
                 }
 
                 // 2. Check localStorage if no hash loaded
@@ -1436,16 +1458,13 @@
         _ = HideShareToastAfterDelayAsync(shareToastCts.Token);
     }
 
-    private async Task<bool> TryLoadPuzzleFromHashAsync(string? rawHash)
+    private async Task<bool> TryLoadPuzzlePayloadAsync(string code, string normalizedKey)
     {
-        if (!GameService.TryExtractPuzzleHashPayload(rawHash, out string normalizedHash, out string code))
-            return false;
-
         // A) Compact format or Pearl descriptor
         if (PuzzleCodec.TryDecode(code, out var decodedMesh, out int dw, out int dh, out _) && decodedMesh != null)
         {
             string canonical = PuzzleCodec.Encode(decodedMesh, dw, dh);
-            bool restored = await TryRestoreFromLocalStorageAsync(s => s.Puzzle == canonical || s.Puzzle == code || s.Puzzle == normalizedHash);
+            bool restored = await TryRestoreFromLocalStorageAsync(s => s.Puzzle == canonical || s.Puzzle == code || s.Puzzle == normalizedKey);
             if (restored)
                 return true;
             if (Game.LoadPuzzleText(code))
@@ -1459,7 +1478,7 @@
         // B) Fallback for compressed URLs
         if (PuzzleCompression.TryDecompressFromUrlSafe(code, out string puzzleText) && !string.IsNullOrEmpty(puzzleText))
         {
-            if (await TryRestoreFromLocalStorageAsync(s => s.Puzzle == puzzleText || s.Puzzle == normalizedHash))
+            if (await TryRestoreFromLocalStorageAsync(s => s.Puzzle == puzzleText || s.Puzzle == normalizedKey))
                 return true;
             if (Game.LoadPuzzleText(puzzleText))
             {
@@ -1469,6 +1488,22 @@
         }
 
         return false;
+    }
+
+    private async Task<bool> TryLoadPuzzleFromHashAsync(string? rawHash)
+    {
+        if (!GameService.TryExtractPuzzleHashPayload(rawHash, out string normalizedHash, out string code))
+            return false;
+
+        return await TryLoadPuzzlePayloadAsync(code, normalizedHash);
+    }
+
+    private async Task<bool> TryLoadPuzzleFromQueryAsync(string? rawSearch)
+    {
+        if (!GameService.TryExtractPuzzleQueryPayload(rawSearch, out string normalizedKey, out string code))
+            return false;
+
+        return await TryLoadPuzzlePayloadAsync(code, normalizedKey);
     }
 
     [JSInvokable]

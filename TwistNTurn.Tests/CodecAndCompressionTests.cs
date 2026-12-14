@@ -159,6 +159,44 @@ namespace TwistNTurn.Tests
             Assert.AreEqual(IntersType.Twist, game.CurrentMesh.Intersections[1].Type);
             Assert.AreEqual(IntersType.Turn, game.CurrentMesh.Intersections[4].Type);
         }
+
+        [TestMethod]
+        public void GameService_TryExtractPuzzleQueryPayload_HandlesLegacyTwistUrls()
+        {
+            Assert.IsFalse(GameService.TryExtractPuzzleQueryPayload(null, out _, out _));
+            Assert.IsFalse(GameService.TryExtractPuzzleQueryPayload("", out _, out _));
+            Assert.IsFalse(GameService.TryExtractPuzzleQueryPayload("?", out _, out _));
+            Assert.IsFalse(GameService.TryExtractPuzzleQueryPayload("?foo=bar", out _, out _));
+            Assert.IsFalse(GameService.TryExtractPuzzleQueryPayload("?puzzle=", out _, out _));
+
+            const string legacy15 = "15x15:g0h00a00c00a00b00a00c00a00h0h00a00c00a00b00a00c00a00h1g0b0b1c00b0g0h00a00c00a00b00a00c00a00h0c0d00a00a0a00a00b00a00c00a00h0";
+            const string legacy10 = "10x10:a10b0c1m000a0a11b0b0c0c0a0g1b00d0f0b1b0a0e0e1e101";
+            const string legacy8 = "8x8:c0b0c0b10a0c0c01b01g10i0a0h100";
+
+            Assert.IsTrue(GameService.TryExtractPuzzleQueryPayload($"?puzzle={legacy15}", out string k15, out string p15));
+            Assert.AreEqual($"puzzle={legacy15}", k15);
+            Assert.AreEqual(legacy15, p15);
+
+            Assert.IsTrue(GameService.TryExtractPuzzleQueryPayload($"?utm=1&PUZZLE=10x10%3A{legacy10[6..]}", out _, out string p10));
+            Assert.AreEqual(legacy10, p10);
+
+            Assert.IsTrue(GameService.TryExtractPuzzleQueryPayload($"?p={legacy8}", out string k8, out string p8));
+            Assert.AreEqual($"p={legacy8}", k8);
+            Assert.AreEqual(legacy8, p8);
+
+            using var game = new GameService();
+            Assert.IsTrue(game.LoadPuzzleText(p10));
+            Assert.IsNotNull(game.CurrentMesh);
+            Assert.AreEqual(9, game.ActiveWidth);
+            Assert.AreEqual(9, game.ActiveHeight);
+            Assert.AreEqual(100, game.CurrentMesh.Intersections.Count);
+
+            Assert.IsTrue(game.LoadPuzzleText(p8));
+            Assert.AreEqual(7, game.ActiveWidth);
+            Assert.AreEqual(7, game.ActiveHeight);
+            Assert.AreEqual(64, game.CurrentMesh.Intersections.Count);
+            Assert.AreEqual(SolveState.Solved, PuzzleHelper.CreateFullSolverMesh(game.CurrentMesh).TrySolve());
+        }
     }
 }
 

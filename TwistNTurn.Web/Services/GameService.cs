@@ -1071,6 +1071,61 @@ namespace TwistNTurn.Web.Services
             return true;
         }
 
+        public static bool TryExtractPuzzleQueryPayload(string? rawSearch, out string normalizedKey, out string payload)
+        {
+            normalizedKey = string.Empty;
+            payload = string.Empty;
+            if (string.IsNullOrWhiteSpace(rawSearch))
+                return false;
+
+            string query = rawSearch.Trim();
+            if (query.StartsWith('?'))
+                query = query[1..];
+            if (string.IsNullOrEmpty(query))
+                return false;
+
+            string[] pairs = query.Split('&', StringSplitOptions.RemoveEmptyEntries);
+            for (int i = 0; i < pairs.Length; i++)
+            {
+                string pair = pairs[i];
+                int eq = pair.IndexOf('=');
+                if (eq <= 0)
+                    continue;
+
+                string key = pair[..eq].Trim();
+                if (!key.Equals("puzzle", StringComparison.OrdinalIgnoreCase)
+                    && !key.Equals("p", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                string code = pair[(eq + 1)..].Trim();
+                if (string.IsNullOrEmpty(code))
+                    continue;
+
+                if (code.Contains('%'))
+                {
+                    try
+                    {
+                        code = Uri.UnescapeDataString(code);
+                    }
+                    catch (UriFormatException)
+                    {
+                        // Keep original code if percent-escape sequence is malformed
+                    }
+                }
+
+                if (string.IsNullOrEmpty(code))
+                    continue;
+
+                normalizedKey = $"{key.ToLowerInvariant()}={code}";
+                payload = code;
+                return true;
+            }
+
+            return false;
+        }
+
         public bool LoadPuzzleText(string puzzleText)
         {
             if (string.IsNullOrEmpty(puzzleText)) return false;
